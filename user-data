@@ -1,0 +1,166 @@
+#cloud-config
+# =============================================================================
+# Ubuntu 24.04 Server - Autoinstall para Hivelocity (stoic-roentgen)
+# Layout: LVM linear sobre sda3 + sdb1 (VG: vg0)
+# =============================================================================
+autoinstall:
+  version: 1
+
+  locale: pt_PT.UTF-8
+  keyboard:
+    layout: pt
+    variant: ""
+
+  timezone: Europe/Lisbon
+
+  network:
+    version: 2
+    ethernets:
+      eth-all:
+        match:
+          name: "en*"
+        dhcp4: true
+        dhcp6: false
+
+  identity:
+    hostname: stoic-roentgen
+    realname: Ubuntu
+    username: ubuntu
+    password: "$6$rounds=4096$saltsaltsalt$invalidhashplaceholderxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+  ssh:
+    install-server: true
+    allow-pw: false
+    authorized-keys:
+      - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDEhJ/e+LqoVcckYZ+2yg58/nOsIGp5tsa/A2dYnrmRK9fT7sJpTo0ae0Kt4uMBcz2HxbIa9I7y6OtPMjt1fZqbS88aTmxnnccvn2Q3QQZXBUUUAecFB9e5rYNpIq25Ge6wXkZ1zOCnCsRtYqbJuC+m1q1TWklEkZXDBMJhKhWMF0V1m/pD2fjedmn/U28PK9tu8iouM8XVNH9Qy2Y4yezmGSSYI68FLfjp8Kvp0h0jNXbTJBuHmpThKTRaCRAjYQHWGuZvQdTfncHUmSOVD6qO1eMzMVB2hw4YtjEAYV8siWZ8CCwUMPpPxLMTvfUkFD/YylZbOi7/o1Sw20KcohX8clkctXmLkOkoyY2eQLRuU0B918RkRaeFeF4jEWPKVBx/5s0E9a8mdHxS6GkbaNB5OG1zSZDp9PsV6ruu5qWcCxtO+VJa+ET4VD0ld6rA/yGcQPuJ3JDSg1AM514Srvx8NthmKKyxJ+OosOlm/9tmkd0lFyIjpmQ/UAE9r/cbzds= Frank-NB@Frank-NB"
+
+  packages:
+    - openssh-server
+    - curl
+    - wget
+    - htop
+    - vim
+    - git
+    - ufw
+    - ca-certificates
+    - gnupg
+    - lsb-release
+    - unattended-upgrades
+    - docker.io
+    - docker-compose-v2
+
+  package_update: true
+  package_upgrade: true
+
+  storage:
+    config:
+      - id: disk-sda
+        type: disk
+        ptable: gpt
+        path: /dev/sda
+        wipe: superblock-recursive
+        preserve: false
+        name: sda
+        grub_device: true
+
+      - id: sda1
+        type: partition
+        device: disk-sda
+        size: 1G
+        flag: boot
+        grub_device: true
+        number: 1
+      - id: sda1-fs
+        type: format
+        fstype: fat32
+        volume: sda1
+        label: EFI
+
+      - id: sda2
+        type: partition
+        device: disk-sda
+        size: 2G
+        number: 2
+      - id: sda2-fs
+        type: format
+        fstype: ext4
+        volume: sda2
+        label: boot
+
+      - id: sda3
+        type: partition
+        device: disk-sda
+        size: -1
+        number: 3
+
+      - id: disk-sdb
+        type: disk
+        ptable: gpt
+        path: /dev/sdb
+        wipe: superblock-recursive
+        preserve: false
+        name: sdb
+
+      - id: sdb1
+        type: partition
+        device: disk-sdb
+        size: -1
+        number: 1
+
+      - id: vg0
+        type: lvm_volgroup
+        name: vg0
+        devices:
+          - sda3
+          - sdb1
+
+      - id: lv-swap
+        type: lvm_partition
+        name: lv_swap
+        volgroup: vg0
+        size: 8G
+      - id: lv-swap-fs
+        type: format
+        fstype: swap
+        volume: lv-swap
+
+      - id: lv-root
+        type: lvm_partition
+        name: lv_root
+        volgroup: vg0
+        size: -1
+      - id: lv-root-fs
+        type: format
+        fstype: ext4
+        volume: lv-root
+        label: root
+
+      - id: mount-root
+        type: mount
+        path: /
+        device: lv-root-fs
+      - id: mount-boot
+        type: mount
+        path: /boot
+        device: sda2-fs
+      - id: mount-efi
+        type: mount
+        path: /boot/efi
+        device: sda1-fs
+      - id: mount-swap
+        type: mount
+        path: ""
+        device: lv-swap-fs
+
+  late-commands:
+    - curtin in-target --target=/target -- usermod -aG docker ubuntu
+    - curtin in-target --target=/target -- ufw default deny incoming
+    - curtin in-target --target=/target -- ufw default allow outgoing
+    - curtin in-target --target=/target -- ufw allow 22/tcp
+    - curtin in-target --target=/target -- bash -c "echo 'y' | ufw enable" || true
+    - curtin in-target --target=/target -- systemctl enable docker
+    - curtin in-target --target=/target -- systemctl enable ssh
+    - curtin in-target --target=/target -- bash -c "echo 'APT::Periodic::Update-Package-Lists \"1\";' > /etc/apt/apt.conf.d/20auto-upgrades"
+    - curtin in-target --target=/target -- bash -c "echo 'APT::Periodic::Unattended-Upgrade \"1\";' >> /etc/apt/apt.conf.d/20auto-upgrades"
+
+  shutdown: reboot
